@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 156 156" width="1024" height="1024">
+  <defs>
+<path id="base" d="M64 2C90 2 106 1 117 12S126 38 126 64 127 106 116 117 90 126 64 126 22 127 11 116 2 90 2 64 1 22 12 11 38 2 64 2Z"/>
+<linearGradient id="gloss" x1="0" y1="0" x2=".15" y2="1"><stop stop-color="#fff" stop-opacity=".86"/><stop offset=".48" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".17"/></linearGradient>
+<linearGradient id="stone" x1="0" y1="0" x2=".23" y2="1"><stop stop-color="#fff"/><stop offset=".57" stop-color="#fafbfe"/><stop offset="1" stop-color="#d9dce2"/></linearGradient>
+<linearGradient id="metal" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#494c55"/><stop offset="1" stop-color="#161820"/></linearGradient>
+  </defs>
+  <g transform="translate(14 15)">
+  <use xlink:href="#base" fill="#b6bbc5" stroke="#7e8799" stroke-opacity=".24"/>
+  <use xlink:href="#base" transform="translate(0 -1) scale(1 .965)" fill="url(#stone)" stroke="url(#gloss)" stroke-width="2"/>
+  <path d="M26 54V77Q26 80 29 80H99Q102 80 102 77V54" stroke="#fff" fill="none" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M26 52V75Q26 78 29 78H99Q102 78 102 75V52" stroke="url(#metal)" fill="none" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</svg>

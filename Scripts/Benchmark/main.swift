@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 
 // 在独立进程内构造输入，避免把位图生成与 PNG 编码缓存计入预览内存。
 let fixtures = URL(fileURLWithPath: CommandLine.arguments[2])
@@ -48,7 +47,7 @@ final class Bench: NSObject, NSApplicationDelegate {
     lazy var prefs = Preferences(defaults: defaults)
     let index = ApplicationIndex()
     lazy var history = HistoryService(prefs: prefs, board: board, openStore: { [folder] in
-        try HistoryStore(path: folder.appendingPathComponent("sample.sqlite").path, key: SymmetricKey(size: .bits256))
+        try HistoryStore(path: folder.appendingPathComponent("sample.sqlite").path)
     })
     lazy var launcher = Launcher(index: index, prefs: prefs, history: history)
     var times = [Double]()

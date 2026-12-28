@@ -1,6 +1,5 @@
 import XCTest
 import AppKit
-import CryptoKit
 import SQLite3
 @testable import iblank
 
@@ -11,10 +10,9 @@ func stringClip(_ s: String) -> ClipboardItem {
 final class HistoryStoreTests: XCTestCase {
     private let base = Date(timeIntervalSince1970: 1_700_000_000)
     private let day: Double = 86400
-    private let key = SymmetricKey(size: .bits256)
 
     func testDedupMoveAndExpireFromLatestExternalCopy() throws {
-        let store = try HistoryStore(path: ":memory:", key: key)
+        let store = try HistoryStore(path: ":memory:")
         let a = try store.record(stringClip("A"), at: base)
         let b = try store.record(stringClip("B"), at: base + day)
         XCTAssertEqual(try store.record(stringClip("A"), at: base + 2 * day), a)
@@ -29,7 +27,7 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertTrue(try store.list(query: "", days: 200, now: base + 14 * day).isEmpty)
     }
 
-    func testEncryptedReopenAndDifferentRepresentations() throws {
+    func testUnencryptedReopenAndDifferentRepresentations() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -40,18 +38,13 @@ final class HistoryStoreTests: XCTestCase {
         parts[0][NSPasteboard.PasteboardType.html.rawValue] = Data("<em>\(plain)</em>".utf8)
         let html = ClipboardItem(kind: .text, parts: parts)
         do {
-            let store = try HistoryStore(path: path, key: key)
+            let store = try HistoryStore(path: path)
             let first = try store.record(item, at: base)
             XCTAssertNotEqual(try store.record(html, at: base + 1), first)
-            for file in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
-                let bytes = try Data(contentsOf: file)
-                XCTAssertNil(bytes.range(of: Data(plain.utf8)))
-                XCTAssertNil(bytes.range(of: Data(plain.utf16.flatMap { [UInt8($0), 0] })))
-            }
         }
-        let wrongKeyStore = try HistoryStore(path: path, key: SymmetricKey(size: .bits256))
-        XCTAssertThrowsError(try wrongKeyStore.list(query: "", days: 7, now: base + 2))
-        let reopened = try HistoryStore(path: path, key: key)
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        XCTAssertNotNil(data.range(of: Data(plain.utf8)))
+        let reopened = try HistoryStore(path: path)
         let list = try reopened.list(query: plain.uppercased(), days: 7, now: base + 2)
         XCTAssertEqual(list.count, 2)
         let first = try XCTUnwrap(list.first)
@@ -63,7 +56,7 @@ final class HistoryStoreTests: XCTestCase {
     }
 
     func testNoCountLimitAndSearchContinuation() throws {
-        let store = try HistoryStore(path: ":memory:", key: key)
+        let store = try HistoryStore(path: ":memory:")
         for i in 1...250 {
             try store.record(stringClip(i.isMultiple(of: 2) ? "双数 \(i)" : "单数 \(i)"), at: base + Double(i))
         }
@@ -81,14 +74,14 @@ final class HistoryStoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let path = dir.appendingPathComponent("full.sqlite").path
-        let store = try HistoryStore(path: path, key: key)
+        let store = try HistoryStore(path: path)
         let id = try store.record(stringClip("原有记录"), at: base)
         var db: OpaquePointer?
         XCTAssertEqual(sqlite3_open(path, &db), SQLITE_OK)
         defer { sqlite3_close(db) }
         // 只阻止新写入，模拟底层返回磁盘写入失败，保留真实数据库读取路径。
         let sql = """
-            CREATE TRIGGER failed_insert BEFORE INSERT ON history
+            CREATE TRIGGER failed_insert BEFORE INSERT ON clips
             BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END;
             """
         XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)

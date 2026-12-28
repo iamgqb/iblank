@@ -135,7 +135,7 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         rule(general, 124)
         put(NSTextField.label("剪贴板历史", size: 15, weight: .semibold), general, 30, 147, 160, 22)
         button(historyButton, "开启本机历史", general, 350, 139, 170, #selector(enableHistory))
-        let info = NSTextField(wrappingLabelWithString: "在主面板输入「剪贴板」后按回车查看。开启后，文本、图片和文件引用等会加密保存在本机。密码和验证码也可能被记录并显示在预览中。")
+        let info = NSTextField(wrappingLabelWithString: "在主面板输入「剪贴板」后按回车查看。历史以明文保存在本机。密码和验证码也可能被记录并显示在预览中。")
         info.font = .systemFont(ofSize: 13)
         info.textColor = .secondaryLabelColor
         put(info, general, 30, 181, 483, 52)
@@ -274,7 +274,7 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private func refreshHistory() {
         historyButton.isHidden = history.recording
         historyButton.title = prefs.historyEnabled ? "重新连接" : "开启本机历史"
-        status.stringValue = history.problem ?? (history.recording ? "已开启 · 仅保存在本机" : "尚未开始记录")
+        status.stringValue = history.problem ?? (history.recording ? "已开启 · 本机明文存储" : "尚未开始记录")
         status.toolTip = history.problem
         clearButton.isEnabled = prefs.historyEnabled
     }
@@ -309,7 +309,7 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     @objc private func clearAll() {
-        confirm("清空所有历史记录？", "此操作无法撤销，原文件和当前系统剪贴板不受影响。", action: "清空") { [weak self] in
+        confirm("清空所有历史记录？", "此操作无法撤销，原文件和系统剪贴板不受影响。", action: "清空") { [weak self] in
             self?.history.perform({ try $0.clear() }) { [weak self] result in
                 switch result {
                 case .success:

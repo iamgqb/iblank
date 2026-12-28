@@ -33,14 +33,13 @@ struct ClipSummary: Identifiable {
 }
 
 enum ClipError: LocalizedError {
-    case fileMissing, writeFailed, accessDenied, storage, keychain, expired, changed
+    case fileMissing, writeFailed, accessDenied, storage, expired, changed
     var errorDescription: String? {
         switch self {
         case .fileMissing: return "原文件已移动或删除，无法复制。"
         case .writeFailed: return "写入剪贴板失败，请重试。"
         case .accessDenied: return "系统未允许访问剪贴板，请检查系统设置。"
         case .storage: return "历史库不可用，请检查磁盘空间和目录权限。"
-        case .keychain: return "无法解锁本机历史，请检查钥匙串后重试。"
         case .expired: return "记录已过期或已删除。"
         case .changed: return "剪贴板内容已变化，请重试。"
         }
@@ -225,12 +224,12 @@ struct ClipboardItem: Codable {
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
-    /// 分段编码长度，确保不同的多文件、富文本组合不会被当作同一份内容。
-    func id(using key: SymmetricKey) -> Data {
-        var mac = HMAC<SHA256>(key: key)
+    /// 摘要只用于去重。分段计入长度，区分不同的文件组与富文本表示。
+    var contentID: Data {
+        var hash = SHA256()
         func feed(_ data: Data) {
-            withUnsafeBytes(of: UInt64(data.count).bigEndian) { mac.update(data: Data($0)) }
-            mac.update(data: data)
+            withUnsafeBytes(of: UInt64(data.count).bigEndian) { hash.update(bufferPointer: $0) }
+            hash.update(data: data)
         }
         for part in parts {
             for name in part.keys.sorted() {
@@ -239,7 +238,7 @@ struct ClipboardItem: Codable {
             }
             feed(Data())
         }
-        return Data(mac.finalize())
+        return Data(hash.finalize())
     }
 
     @discardableResult func write(to board: NSPasteboard) throws -> Int {

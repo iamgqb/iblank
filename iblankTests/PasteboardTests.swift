@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 import XCTest
 @testable import iblank
 
@@ -105,7 +104,7 @@ final class PasteboardTests: XCTestCase {
 
     func testStartSkipsOldCopyAndRestoreIsIgnored() throws {
         let service = HistoryService(prefs: prefs, board: board, openStore: {
-            try HistoryStore(path: ":memory:", key: SymmetricKey(size: .bits256))
+            try HistoryStore(path: ":memory:")
         })
         defer { service.stop() }
         try stringClip("此前").write(to: board)
@@ -156,7 +155,7 @@ final class PasteboardTests: XCTestCase {
 
     func testCopiedCalculationsEnterEnabledHistoryOnceAndDeduplicate() throws {
         let service = HistoryService(prefs: prefs, board: board, access: { _ in .alwaysAllow }) {
-            try HistoryStore(path: ":memory:", key: SymmetricKey(size: .bits256))
+            try HistoryStore(path: ":memory:")
         }
         defer { service.stop() }
         let started = expectation(description: "模拟剪贴板就绪")
@@ -183,7 +182,7 @@ final class PasteboardTests: XCTestCase {
     func testDenialStopsUntilExplicitRetry() throws {
         var state: NSPasteboard.AccessBehavior = .alwaysDeny
         let service = HistoryService(prefs: prefs, board: board, access: { _ in state }) {
-            try HistoryStore(path: ":memory:", key: SymmetricKey(size: .bits256))
+            try HistoryStore(path: ":memory:")
         }
         defer { service.stop() }
         let blocked = expectation(description: "access denied")
@@ -210,15 +209,13 @@ final class PasteboardTests: XCTestCase {
         wait(for: [list], timeout: 2)
     }
 
-    func testStorageAndKeychainFailuresStopMonitoring() {
-        for reason in [ClipError.storage, ClipError.keychain] {
-            let service = HistoryService(prefs: prefs, board: board, openStore: { throw reason })
-            let failed = expectation(description: "stop")
-            service.onStatus = { failed.fulfill() }
-            service.start()
-            wait(for: [failed], timeout: 2)
-            XCTAssertFalse(service.recording)
-            XCTAssertEqual(service.problem, reason.localizedDescription)
-        }
+    func testStorageFailureStopsMonitoring() {
+        let service = HistoryService(prefs: prefs, board: board, openStore: { throw ClipError.storage })
+        let failed = expectation(description: "stop")
+        service.onStatus = { failed.fulfill() }
+        service.start()
+        wait(for: [failed], timeout: 2)
+        XCTAssertFalse(service.recording)
+        XCTAssertEqual(service.problem, ClipError.storage.localizedDescription)
     }
 }

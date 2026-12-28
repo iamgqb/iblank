@@ -89,9 +89,7 @@ iblank 根据应用的本地化名称、文件名和可用的中英文名称建�
 
 ### 本地存储
 
-历史保存在 `~/Library/Application Support/iblank/history.sqlite3`。正文、缩略图和搜索文本使用 AES-GCM 加密，时间、类别和带密钥的去重标识保留在数据库中。iblank 不上传历史，也不把正文写入日志。
-
-主密钥存放在本机钥匙串，删除 `app.iblank.launcher.history` 会导致已有记录无法解密。钥匙串或磁盘不可用时，iblank 会停止采集并提示错误。重新构建并签名后，macOS 可能再次询问钥匙串访问权限。
+历史保存在 `~/Library/Application Support/iblank/history.sqlite3`。正文、缩略图和搜索文本均未加密。iblank 不上传历史，也不把正文写入日志。
 
 ## 开发与测试
 

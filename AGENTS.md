@@ -7,7 +7,7 @@ iblank 从 `iblank/main.swift` 启动，由 `AppController` 连接各模块。
 - `iblank/App/` 管理应用生命周期、偏好设置和全局快捷键。
 - `iblank/Launcher/` 负责应用索引、搜索排序、算式解析和主面板交互。
 - `iblank/Views/` 存放 AppKit 视图和设置窗口。
-- `iblank/Clipboard/` 处理剪贴板采集、回写和 SQLite 加密存储。
+- `iblank/Clipboard/` 处理剪贴板采集、回写和 SQLite 明文存储。
 - `iblankTests/` 存放 XCTest 用例。[验收记录](Docs/验收.md)包含手动验证步骤和性能数据。
 - 修改图标时编辑 `Design/Spacebar.svg`，运行 `xcrun swift Scripts/GenerateIcon.swift` 更新 `iblank/Resources/Assets.xcassets/`。
 

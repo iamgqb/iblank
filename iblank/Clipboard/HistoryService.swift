@@ -127,7 +127,7 @@ final class HistoryService {
         lastCount = try item.write(to: board)
     }
 
-    // 计算结果是新复制的纯文本。主动写入一次，避免轮询重复采集。
+    // 计算结果和译文都是新复制的纯文本。主动写入一次，避免轮询重复采集。
     func copyResult(_ result: String) throws {
         let item = ClipboardItem(kind: .text, parts: [[NSPasteboard.PasteboardType.string.rawValue: Data(result.utf8)]])
         try write(item)

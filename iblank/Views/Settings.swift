@@ -27,12 +27,14 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private let history: HistoryService
     private let index: ApplicationIndex
     private let hotkey: GlobalShortcut
+    private let loginStatus: () -> SMAppService.Status
     private let window = ShortcutWindow(contentRect: NSRect(x: 0, y: 0, width: 544, height: 520),
                                         styleMask: [.titled, .closable], backing: .buffered, defer: false)
     private let root = TopDownView()
     private let general = TopDownView()
     private let aliases = TopDownView()
-    private let tabs = NSSegmentedControl(labels: ["通用", "搜索别名"], trackingMode: .selectOne,
+    private let translation = TopDownView()
+    private let tabs = NSSegmentedControl(labels: ["通用", "搜索别名", "翻译"], trackingMode: .selectOne,
                                           target: nil, action: nil)
     private let record = NSButton()
     private let keyHint = NSTextField.label(size: 12, color: .secondaryLabelColor)
@@ -51,16 +53,22 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private let saveButton = NSButton()
     private let alias = NSTextField()
     private let aliasHint = NSTextField.label(size: 12, color: .secondaryLabelColor)
+    private let apiKey = NSSecureTextField()
+    private let keyStatus = NSTextField.label(size: 12, color: .secondaryLabelColor)
+    private let saveKey = NSButton()
+    private let removeKey = NSButton()
     private var addingAlias = false
     private var listener: NSObjectProtocol?
     var onQuit: (() -> Void)?
     var isVisible: Bool { window.isVisible }
 
-    init(prefs: Preferences, index: ApplicationIndex, history: HistoryService, hotkey: GlobalShortcut) {
+    init(prefs: Preferences, index: ApplicationIndex, history: HistoryService, hotkey: GlobalShortcut,
+         loginStatus: @escaping () -> SMAppService.Status = { SMAppService.mainApp.status }) {
         self.prefs = prefs
         self.index = index
         self.history = history
         self.hotkey = hotkey
+        self.loginStatus = loginStatus
         super.init()
         window.contentView = root
         window.title = "iblank 设置"
@@ -77,16 +85,15 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         icon.image = NSApplication.shared.applicationIconImage
         put(icon, root, 25, 19, 63, 63)
         put(NSTextField.label("iblank", size: 23, weight: .semibold), root, 100, 23, 180, 29)
-        put(NSTextField.label("应用搜索、计算与剪贴板历史", size: 13, color: .secondaryLabelColor), root, 100, 55, 210, 21)
+        put(NSTextField.label("应用搜索、计算、剪贴板与翻译", size: 13, color: .secondaryLabelColor), root, 100, 55, 188, 21)
         tabs.selectedSegment = 0
         tabs.target = self
         tabs.action = #selector(changeTab)
-        put(tabs, root, 323, 36, 189, 32)
-        general.frame = NSRect(x: 0, y: 96, width: 544, height: 354)
-        aliases.frame = general.frame
-        root.addSubview(general)
-        root.addSubview(aliases)
-        aliases.isHidden = true
+        put(tabs, root, 309, 36, 205, 32)
+        for page in [general, aliases, translation] {
+            put(page, root, 0, 96, 544, 354)
+            page.isHidden = page !== general
+        }
         rule(root, 94)
         rule(root, 454)
         put(NSTextField.label("面板内按 ⌘ , 打开设置", size: 12, color: .secondaryLabelColor), root, 30, 478, 225, 20)
@@ -94,6 +101,7 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         button(NSButton(), "完成", root, 420, 470, 99, #selector(done))
         makeGeneral()
         makeAliases()
+        makeTranslation()
         listener = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
                                                            object: nil, queue: .main) { [weak self] _ in
             self?.refreshLogin()
@@ -180,8 +188,34 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         put(aliasHint, aliases, 30, 312, 484, 22)
     }
 
-    func show() {
-        tabs.selectedSegment = 0
+    private func makeTranslation() {
+        put(NSTextField.label("DeepSeek 翻译", size: 15, weight: .semibold), translation, 30, 24, 230, 24)
+        button(NSButton(), "获取 API Key ↗", translation, 373, 16, 147, #selector(openKeys))
+        put(NSTextField.label("API Key", size: 14), translation, 30, 76, 70, 22)
+        apiKey.placeholderString = "输入 DeepSeek API Key"
+        apiKey.setAccessibilityLabel("DeepSeek API Key")
+        apiKey.target = self
+        apiKey.action = #selector(saveTranslationKey)
+        apiKey.delegate = self
+        put(apiKey, translation, 104, 71, 312, 27)
+        button(saveKey, "保存", translation, 427, 68, 93, #selector(saveTranslationKey))
+        put(keyStatus, translation, 30, 116, 382, 22)
+        button(removeKey, "移除…", translation, 427, 107, 93, #selector(removeTranslationKey))
+        rule(translation, 162)
+        put(NSTextField.label("中英互译", size: 15, weight: .semibold), translation, 30, 185, 200, 24)
+        let info = NSTextField(wrappingLabelWithString: """
+            在主面板输入 t，选中「翻译」后按回车进入。在顶部输入原文，按回车在下方查看译文。点击底部的语言可切换方向，再按回车可复制译文。
+
+            仅在提交翻译时将原文发给 DeepSeek，调用可能产生费用。
+            API Key 以明文保存在本机设置中，输入框仅遮挡显示。若已开启剪贴板历史，复制密钥也可能留下记录。
+            """)
+        info.font = .systemFont(ofSize: 13)
+        info.textColor = .secondaryLabelColor
+        put(info, translation, 30, 220, 484, 120)
+    }
+
+    func show(translation: Bool = false) {
+        tabs.selectedSegment = translation ? 2 : 0
         changeTab()
         days.stringValue = String(prefs.days)
         noteDays.stringValue = "输入正整数天数。到期后自动清理，不设容量上限。"
@@ -190,7 +224,7 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         refreshHistory()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(nil)
+        window.makeFirstResponder(translation ? apiKey : nil)
     }
 
     func close() { window.close() }
@@ -203,13 +237,22 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         close()
         return true
     }
-    func windowWillClose(_ notification: Notification) { window.capture = nil }
+    func windowWillClose(_ notification: Notification) {
+        window.capture = nil
+        apiKey.stringValue = ""
+    }
     func windowDidResignKey(_ notification: Notification) { refreshShortcut() }
 
     @objc private func changeTab() {
         refreshShortcut()
-        general.isHidden = tabs.selectedSegment == 1
-        aliases.isHidden = !general.isHidden
+        general.isHidden = tabs.selectedSegment != 0
+        aliases.isHidden = tabs.selectedSegment != 1
+        translation.isHidden = tabs.selectedSegment != 2
+        apiKey.stringValue = ""
+        if !translation.isHidden {
+            refreshTranslationKey()
+            window.makeFirstResponder(apiKey)
+        }
         if !aliases.isHidden {
             addingAlias = false
             search.stringValue = ""
@@ -220,6 +263,39 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
 
     @objc private func done() { close() }
     @objc private func quit() { onQuit?() }
+
+    @objc private func openKeys() {
+        NSWorkspace.shared.open(URL(string: "https://platform.deepseek.com/api_keys")!)
+    }
+
+    private func refreshTranslationKey() {
+        let value = prefs.translationKey.value
+        apiKey.stringValue = value
+        saveKey.isEnabled = false
+        removeKey.isHidden = value.isEmpty
+        keyStatus.textColor = .secondaryLabelColor
+        keyStatus.stringValue = value.isEmpty ? "尚未配置 API Key" : "已保存到本机设置"
+    }
+
+    @objc private func saveTranslationKey() {
+        guard saveKey.isEnabled else { return }
+        do {
+            try prefs.translationKey.save(apiKey.stringValue)
+            refreshTranslationKey()
+        } catch { showKeyError(error) }
+    }
+
+    @objc private func removeTranslationKey() {
+        confirm("移除 DeepSeek API Key？", "仅移除本机设置中的密钥，不会撤销平台密钥。", action: "移除") { [weak self] in
+            self?.prefs.translationKey.remove()
+            self?.refreshTranslationKey()
+        }
+    }
+
+    private func showKeyError(_ error: Error) {
+        keyStatus.textColor = .systemRed
+        keyStatus.stringValue = error.localizedDescription
+    }
 
     private func refreshShortcut() {
         window.capture = nil
@@ -255,18 +331,18 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
     @objc private func reset() { changeShortcut(.standard) }
     private func refreshLogin() {
-        let state = SMAppService.mainApp.status
+        let state = loginStatus()
         autoStart.state = state == .enabled ? .on : .off
         autoStart.title = state == .requiresApproval ? "登录项需要在系统设置中允许，点击查看" : "登录 Mac 后自动启动"
     }
     @objc private func toggleLogin() {
         do {
-            switch SMAppService.mainApp.status {
+            switch loginStatus() {
             case .enabled: try SMAppService.mainApp.unregister()
             case .requiresApproval: break
             default: try SMAppService.mainApp.register()
             }
-            if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+            if loginStatus() == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
         } catch { NSAlert(error: error).beginSheetModal(for: window) }
         refreshLogin()
     }
@@ -332,7 +408,17 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        if (obj.object as? NSSearchField) === search {
+        if (obj.object as? NSTextField) === apiKey {
+            let value = apiKey.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let saved = prefs.translationKey.value
+            saveKey.isEnabled = !value.isEmpty && value != saved
+            keyStatus.textColor = .secondaryLabelColor
+            if value == saved {
+                keyStatus.stringValue = saved.isEmpty ? "尚未配置 API Key" : "已保存到本机设置"
+            } else {
+                keyStatus.stringValue = value.isEmpty ? "点击「移除」可删除已保存的密钥" : "按回车或点击「保存」应用更改"
+            }
+        } else if (obj.object as? NSSearchField) === search {
             filterAliases()
         } else if (obj.object as? NSTextField) === alias {
             updateAliasEditor()

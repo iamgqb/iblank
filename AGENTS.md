@@ -8,6 +8,7 @@ iblank 从 `iblank/main.swift` 启动，由 `AppController` 连接各模块。
 - `iblank/Launcher/` 负责应用索引、搜索排序、算式解析和主面板交互。
 - `iblank/Views/` 存放 AppKit 视图和设置窗口。
 - `iblank/Clipboard/` 处理剪贴板采集、回写和 SQLite 明文存储。
+- `iblank/Translation/` 处理翻译请求和 API Key 的本机存取。
 - `iblankTests/` 存放 XCTest 用例。[验收记录](Docs/验收.md)包含手动验证步骤和性能数据。
 - 修改图标时编辑 `Design/Spacebar.svg`，运行 `xcrun swift Scripts/GenerateIcon.swift` 更新 `iblank/Resources/Assets.xcassets/`。
 
@@ -32,7 +33,7 @@ iblank 从 `iblank/main.swift` 启动，由 `AppController` 连接各模块。
 
 测试文件按 `<模块>Tests.swift` 命名，方法名描述预期行为，如 `testClipboardAliasPrefixBeatsAppNamesAndAppearsOnce`。项目未设覆盖率门槛。修复缺陷时补充回归测试，提交前运行两种测试配置。
 
-使用 `NSPasteboard.withUniqueName()`、临时偏好和内存数据库隔离测试。不要读写真实剪贴板，或在日志、截图中暴露历史内容。
+使用 `NSPasteboard.withUniqueName()`、临时偏好、测试数据库和模拟翻译响应。不要读写真实剪贴板，或在代码、日志和截图中暴露历史内容与 API Key。
 
 ## 提交与拉取请求
 

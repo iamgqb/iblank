@@ -59,12 +59,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showSettings() {
+        let translation = launcher.isTranslating
         if launcher.isVisible { launcher.hide() }
         if preferencesWindow == nil {
             preferencesWindow = Settings(prefs: prefs, index: index, history: history, hotkey: hotkey)
             preferencesWindow?.onQuit = { NSApp.terminate(nil) }
         }
-        preferencesWindow?.show()
+        preferencesWindow?.show(translation: translation)
     }
 
     private func installMenu() {

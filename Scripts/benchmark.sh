@@ -4,7 +4,8 @@ cd "$(dirname "$0")/.."
 mkdir -p .build
 xcrun swiftc -swift-version 5 -O -whole-module-optimization \
   iblank/App/{Preferences,Shortcut}.swift iblank/Clipboard/*.swift \
-  iblank/Launcher/*.swift iblank/Views/PanelParts.swift Scripts/Benchmark/main.swift \
+  iblank/Launcher/*.swift iblank/Translation/*.swift iblank/Views/{PanelParts,TranslationView}.swift \
+  Scripts/Benchmark/main.swift \
   -o .build/iblank-benchmark
 fixtures="$(mktemp -d "$PWD/.build/fixtures.XXXXXX")"
 trap 'rm -f "$fixtures/0.png" "$fixtures/1.png"; rmdir "$fixtures"' EXIT

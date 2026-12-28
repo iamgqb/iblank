@@ -2,7 +2,7 @@ import AppKit
 
 enum LaunchResult {
     case app(ApplicationEntry)
-    case clipboard, settings, quit
+    case clipboard, translation, settings, quit
     case clip(ClipSummary)
     case calculation(String)
 
@@ -15,6 +15,7 @@ enum LaunchResult {
         let cb = aliases[Preferences.clipboardID].map(ApplicationEntry.normalize)
         let actions: [(LaunchResult, [String], String?)] = [
             (.clipboard, clipboardNames, cb),
+            (.translation, ["翻译", "translate", "translation", "fanyi", "fy", "t"], nil),
             (.settings, ["设置", "iblank设置", "settings", "shezhi"], nil),
             (.quit, ["退出", "退出iblank", "quit", "quitiblank"], nil)
         ]
@@ -37,9 +38,21 @@ enum LaunchResult {
 
 final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
                       NSTableViewDataSource, NSTableViewDelegate {
+    private enum Mode { case search, clipboard, translation }
     private static let mainPrompt = "搜索应用或输入算式"
     private let panel = FloatingPanel()
     private let surface = PanelSurface(frame: .zero)
+    private let translate: TranslationView.Translate
+    private lazy var translation: TranslationView = {
+        let view = TranslationView(field: field, translate: translate)
+        view.onResize = { [weak self] in self?.layout() }
+        view.showSettings = { [weak self] in self?.showPreferences?() }
+        view.copyResult = { [weak self] text, close in
+            try self?.history.copyResult(text)
+            if close { self?.hide() }
+        }
+        return view
+    }()
     private let field = NSTextField()
     private let searchGlyph = NSImageView()
     private let brand = NSTextField.label("iblank", size: 13, weight: .medium, color: .secondaryLabelColor)
@@ -57,15 +70,40 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
     private let history: HistoryService
     private let time = DateFormatter()
     private var rows: [LaunchResult] = []
-    private var browsing = false {
+    private var browsing: Bool { mode == .clipboard }
+    var isTranslating: Bool { mode == .translation }
+    private var mode = Mode.search {
         didSet {
-            guard browsing != oldValue else { return }
-            if !browsing { preview.show(nil) }
-            let prompt = browsing ? "搜索剪贴板历史" : Self.mainPrompt
+            guard mode != oldValue else { return }
+            if oldValue == .clipboard { preview.show(nil) }
+            if oldValue == .translation {
+                translation.reset()
+                translation.removeFromSuperview()
+            }
+            let prompt: String, symbol: String
+            switch mode {
+            case .search:
+                prompt = Self.mainPrompt
+                symbol = "magnifyingglass"
+                brand.stringValue = "iblank"
+            case .clipboard:
+                prompt = "搜索剪贴板历史"
+                symbol = "clipboard"
+                brand.stringValue = "剪贴板"
+            case .translation:
+                prompt = "输入要翻译的内容"
+                symbol = "translate"
+                brand.stringValue = "翻译"
+                rows = []
+                table.reloadData()
+                surface.addSubview(translation)
+            }
+            field.usesSingleLineMode = !isTranslating
+            field.cell?.wraps = isTranslating
+            field.lineBreakMode = isTranslating ? .byWordWrapping : .byClipping
             field.placeholderString = prompt + "…"
             field.setAccessibilityLabel(prompt)
-            searchGlyph.image = .symbol(browsing ? "clipboard" : "magnifyingglass", size: 21)
-            brand.stringValue = browsing ? "剪贴板" : "iblank"
+            searchGlyph.image = .symbol(symbol, size: 21)
         }
     }
     private var returning = false
@@ -84,10 +122,12 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
     var isVisible: Bool { panel.isVisible }
     var isReadyForInput: Bool { panel.isKeyWindow && field.currentEditor() != nil }
 
-    init(index: ApplicationIndex, prefs: Preferences, history: HistoryService) {
+    init(index: ApplicationIndex, prefs: Preferences, history: HistoryService,
+         translate: TranslationView.Translate? = nil) {
         self.index = index
         self.prefs = prefs
         self.history = history
+        self.translate = translate ?? DeepSeek(loadKey: prefs.translationKey.load).translate
         super.init()
         time.dateFormat = "HH:mm"
         panel.contentView = surface
@@ -134,7 +174,7 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
         message.alignment = .center
         [searchGlyph, field, brand, line, scroll, preview, message, footerLine, status].forEach(surface.addSubview)
         index.onUpdate = { [weak self] in
-            guard let self, self.isVisible, !self.browsing else { return }
+            guard let self, self.isVisible, self.mode == .search else { return }
             self.update()
         }
         history.onChange = { [weak self] in self?.historyUpdated() }
@@ -148,7 +188,7 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
         screenArea = screen.visibleFrame
         panelTop = screenArea.maxY - min(260, screenArea.height * 0.28)
         aliases = prefs.aliases
-        browsing = false
+        mode = .search
         field.stringValue = ""
         update()
         panel.makeKeyAndOrderFront(nil)
@@ -164,7 +204,7 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
         lastSearch?.cancel()
         waitingForCopy = false
         panel.orderOut(nil)
-        browsing = false
+        mode = .search
         field.stringValue = ""
         rows = []
         table.reloadData()
@@ -179,23 +219,27 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
     private func key(_ event: NSEvent) -> Bool {
         if event.modifierFlags.contains(.command) {
             switch event.keyCode {
+            case 43: showPreferences?()
+            case 12: requestQuit?()
+            case 51 where browsing: deleteSelected()
+            case 8 where isTranslating: return translation.handleKey(event)
             case 8:
                 guard event.modifierFlags.intersection([.control, .option, .shift]).isEmpty,
                       field.currentEditor()?.selectedRange.length == 0,
                       rows.indices.contains(table.selectedRow),
                       case .calculation(let value) = rows[table.selectedRow] else { return false }
                 if !event.isARepeat { copyCalculation(value, close: false) }
-            case 43: showPreferences?()
-            case 12: requestQuit?()
-            case 51 where browsing: deleteSelected()
             default: return false
             }
             return true
         }
         guard !event.modifierFlags.contains(.control) else { return false }
+        if event.keyCode == 53 {
+            if mode == .search { hide() } else { switchTo(.search) }
+            return true
+        }
+        if isTranslating { return translation.handleKey(event) }
         switch event.keyCode {
-        case 53:
-            if browsing { browsing = false; resetQuery() } else { hide() }
         case 36, 76:
             if !event.isARepeat { choose() }
         case 125, 126:
@@ -208,11 +252,12 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
         return true
     }
 
-    private func resetQuery() {
+    private func switchTo(_ next: Mode) {
+        field.abortEditing()
         field.stringValue = ""
-        field.currentEditor()?.string = ""
-        panel.makeFirstResponder(field)
+        mode = next
         update()
+        panel.makeFirstResponder(field)
     }
 
     private func update() {
@@ -221,7 +266,9 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
         lastSearch?.cancel()
         morePages = false
         loadingPage = false
-        if browsing {
+        if isTranslating {
+            translation.sourceChanged()
+        } else if browsing {
             preview.show(nil)
             rows = []
             refreshTable(emptyMessage: "正在读取…")
@@ -243,11 +290,28 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
     }
 
     private func layout() {
-        let hasQuery = !field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let width = min(browsing ? 780 : 600, screenArea.width - 24)
-        let body = browsing ? min(394, max(160, screenArea.height - 156))
-                            : (hasQuery ? min(8 * 44, min(max(1, CGFloat(rows.count)) * 44, screenArea.height - 110)) : 0)
-        let height: CGFloat = 62 + (body > 0 ? body + 16 : 0) + (browsing ? 39 : 0)
+        let width = min(mode == .search ? 600 : 780, screenArea.width - 24)
+        let fieldWidth = width - 155
+        var fieldHeight: CGFloat = 31
+        if isTranslating, let cell = field.cell {
+            // 长原文在同一个输入框中展开，超过五行后交给系统编辑器滚动。
+            let bounds = NSRect(x: 0, y: 0, width: fieldWidth, height: 128)
+            fieldHeight = min(bounds.height, max(31, ceil(cell.cellSize(forBounds: bounds).height) + 3))
+        }
+        let header = fieldHeight + 31
+        let body: CGFloat, height: CGFloat
+        switch mode {
+        case .search:
+            let hasQuery = !field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            body = hasQuery ? min(8 * 44, max(1, CGFloat(rows.count)) * 44, screenArea.height - 110) : 0
+            height = header + (body > 0 ? body + 16 : 0)
+        case .clipboard:
+            body = min(394, max(160, screenArea.height - 156))
+            height = header + body + 16 + 39
+        case .translation:
+            body = translation.height(width: width, available: screenArea.height - header - 24)
+            height = header + body
+        }
         let y = max(screenArea.minY + 12, panelTop - height)
         let frame = NSRect(x: round(screenArea.midX - width / 2), y: round(y), width: width, height: height)
         if panel.frame != frame {
@@ -255,10 +319,13 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
             panel.invalidateShadow()
         }
         searchGlyph.frame = NSRect(x: 19, y: 19, width: 25, height: 25)
-        field.frame = NSRect(x: 56, y: 16, width: width - 155, height: 31)
+        field.frame = NSRect(x: 56, y: 16, width: fieldWidth, height: fieldHeight)
         brand.frame = NSRect(x: width - 96, y: 22, width: 75, height: 20)
-        line.frame = NSRect(x: 0, y: 61, width: width, height: 1)
+        line.frame = NSRect(x: 0, y: header - 1, width: width, height: 1)
         line.isHidden = body == 0
+        if isTranslating {
+            translation.frame = NSRect(x: 0, y: header, width: width, height: body)
+        }
         let split = browsing && !rows.isEmpty
         let listWidth = split ? round(width * 0.455) : width
         scroll.isHidden = body == 0 || rows.isEmpty
@@ -267,7 +334,7 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
             table.tableColumns.first?.width = scroll.contentSize.width
         }
         message.frame = NSRect(x: 16, y: 70 + body / 2 - 10, width: width - 32, height: 21)
-        message.isHidden = !rows.isEmpty || body == 0
+        message.isHidden = isTranslating || !rows.isEmpty || body == 0
         preview.isHidden = !split
         preview.frame = NSRect(x: listWidth, y: 62, width: max(0, width - listWidth), height: body + 16)
         footerLine.isHidden = !browsing
@@ -383,8 +450,9 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
                 }
             }
         case .clipboard:
-            browsing = true
-            resetQuery()
+            switchTo(.clipboard)
+        case .translation:
+            switchTo(.translation)
         case .settings:
             showPreferences?()
         case .quit:
@@ -462,6 +530,7 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
             let detail = index.duplicateTitles.contains(entry.title) ? entry.url.deletingLastPathComponent().path : aliases[entry.id] ?? ""
             cell.setApplication(entry, detail: detail, icons: icons)
         case .clipboard: cell.set("剪贴板", detail: aliases[Preferences.clipboardID] ?? "", icon: .symbol("clipboard", size: 19))
+        case .translation: cell.set("翻译", detail: "t", icon: .symbol("translate", size: 19))
         case .settings: cell.set("iblank 设置", detail: "⌘ ,", icon: .symbol("gearshape", size: 19))
         case .quit: cell.set("退出 iblank", detail: "", icon: .symbol("power", size: 19))
         case .clip(let clip):

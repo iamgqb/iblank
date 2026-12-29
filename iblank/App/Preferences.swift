@@ -3,11 +3,20 @@ import Foundation
 final class Preferences {
     static let clipboardID = "iblank:clipboard"
     private let defaults: UserDefaults
-    let translationKey: DeepSeekKey
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        translationKey = DeepSeekKey(defaults: defaults)
         defaults.register(defaults: ["days": 7, "aliases": [Self.clipboardID: "cb"]])
+    }
+
+    var translationProvider: TranslationProvider {
+        get { TranslationProvider(rawValue: defaults.string(forKey: "translationProvider") ?? "") ?? .deepSeek }
+        set { defaults.set(newValue.rawValue, forKey: "translationProvider") }
+    }
+
+    var translationKey: TranslationKey { translationKey(for: translationProvider) }
+
+    func translationKey(for provider: TranslationProvider) -> TranslationKey {
+        TranslationKey(defaults: defaults, provider: provider)
     }
 
     var shortcut: Shortcut {

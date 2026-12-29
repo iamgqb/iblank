@@ -94,6 +94,7 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
                 prompt = "输入要翻译的内容"
                 symbol = "translate"
                 brand.stringValue = "翻译"
+                translation.provider = prefs.translationProvider
                 rows = []
                 table.reloadData()
                 surface.addSubview(translation)
@@ -127,7 +128,10 @@ final class Launcher: NSObject, NSWindowDelegate, NSTextFieldDelegate,
         self.index = index
         self.prefs = prefs
         self.history = history
-        self.translate = translate ?? DeepSeek(loadKey: prefs.translationKey.load).translate
+        self.translate = translate ?? { text, prompt, provider in
+            let client = DeepSeek(key: prefs.translationKey(for: provider))
+            return try await client.translate(text, prompt: prompt)
+        }
         super.init()
         time.dateFormat = "HH:mm"
         panel.contentView = surface

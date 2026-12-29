@@ -2,7 +2,7 @@ import AppKit
 
 /// 主输入框下方的译文和操作栏，原文始终由启动器的输入框编辑。
 final class TranslationView: NSView {
-    typealias Translate = @MainActor (String, TranslationDirection) async throws -> String
+    typealias Translate = @MainActor (String, TranslationPrompt, TranslationProvider) async throws -> String
 
     private let field: NSTextField
     private let translate: Translate
@@ -17,6 +17,7 @@ final class TranslationView: NSView {
     private var task: Task<Void, Never>?
     private var direction: TranslationDirection?
     private var needsKey = false
+    var provider: TranslationProvider = .deepSeek
     var onResize: (() -> Void)?
     var showSettings: (() -> Void)?
     var copyResult: ((String, Bool) throws -> Void)?
@@ -106,7 +107,7 @@ final class TranslationView: NSView {
         directionButton.title = direction.map { "\($0.source)   ⇄   \($0.target)" } ?? "自动检测语言"
         directionButton.isEnabled = direction != nil
         directionButton.setAccessibilityLabel(direction.map { "\($0.source)翻译成\($0.target)，点击切换方向" } ?? "自动检测语言")
-        footer.stringValue = "⇧ ↵  换行        esc  返回        翻译时将原文发送至 DeepSeek"
+        footer.stringValue = "⇧ ↵  换行        esc  返回        原文发往 \(provider.name)"
         action.title = "翻译  ↵"
         action.isEnabled = direction != nil
         resize()
@@ -146,9 +147,10 @@ final class TranslationView: NSView {
         hint.stringValue = "正在翻译…"
         action.title = "取消"
         resize()
-        task = Task { @MainActor [weak self, translate] in
+        task = Task { @MainActor [weak self, translate, provider] in
             do {
-                let answer = try await translate(text, direction)
+                let prompt = TranslationPrompt(text: text, direction: direction)
+                let answer = try await translate(text, prompt, provider)
                 guard let self, !Task.isCancelled else { return }
                 self.task = nil
                 self.hint.stringValue = ""
@@ -163,7 +165,7 @@ final class TranslationView: NSView {
                 self.task = nil
                 let problem = error as? TranslationError ?? .invalidResponse
                 self.needsKey = [.missingKey, .invalidKey, .http(401)].contains(problem)
-                self.hint.stringValue = problem.localizedDescription
+                self.hint.stringValue = "\(provider.name) · \(problem.localizedDescription)"
                 self.hint.textColor = .systemRed
                 self.footer.stringValue = "⌘ ,  翻译设置        esc  返回"
                 self.action.title = self.needsKey ? "设置密钥  ↵" : "重试  ↵"

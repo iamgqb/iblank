@@ -53,6 +53,9 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private let saveButton = NSButton()
     private let alias = NSTextField()
     private let aliasHint = NSTextField.label(size: 12, color: .secondaryLabelColor)
+    private let providerPicker = NSSegmentedControl(labels: TranslationProvider.allCases.map(\.name),
+                                                    trackingMode: .selectOne, target: nil, action: nil)
+    private let translationInfo = NSTextField(wrappingLabelWithString: "")
     private let apiKey = NSSecureTextField()
     private let keyStatus = NSTextField.label(size: 12, color: .secondaryLabelColor)
     private let saveKey = NSButton()
@@ -189,29 +192,29 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     private func makeTranslation() {
-        put(NSTextField.label("DeepSeek 翻译", size: 15, weight: .semibold), translation, 30, 24, 230, 24)
+        put(NSTextField.label("翻译服务", size: 14), translation, 30, 24, 70, 22)
+        providerPicker.target = self
+        providerPicker.action = #selector(selectTranslationProvider)
+        providerPicker.setAccessibilityLabel("翻译服务")
+        providerPicker.toolTip = "切换服务立即生效。两个服务的 API Key 分开保存。"
+        put(providerPicker, translation, 104, 16, 242, 32)
         button(NSButton(), "获取 API Key ↗", translation, 373, 16, 147, #selector(openKeys))
         put(NSTextField.label("API Key", size: 14), translation, 30, 76, 70, 22)
-        apiKey.placeholderString = "输入 DeepSeek API Key"
-        apiKey.setAccessibilityLabel("DeepSeek API Key")
+        apiKey.usesSingleLineMode = true
+        apiKey.lineBreakMode = .byClipping
+        apiKey.cell?.isScrollable = true
         apiKey.target = self
         apiKey.action = #selector(saveTranslationKey)
         apiKey.delegate = self
-        put(apiKey, translation, 104, 71, 312, 27)
+        put(apiKey, translation, 104, 71, 310, 27)
         button(saveKey, "保存", translation, 427, 68, 93, #selector(saveTranslationKey))
-        put(keyStatus, translation, 30, 116, 382, 22)
+        put(keyStatus, translation, 104, 116, 312, 22)
         button(removeKey, "移除…", translation, 427, 107, 93, #selector(removeTranslationKey))
         rule(translation, 162)
-        put(NSTextField.label("中英互译", size: 15, weight: .semibold), translation, 30, 185, 200, 24)
-        let info = NSTextField(wrappingLabelWithString: """
-            在主面板输入 t，选中「翻译」后按回车进入。在顶部输入原文，按回车在下方查看译文。点击底部的语言可切换方向，再按回车可复制译文。
-
-            仅在提交翻译时将原文发给 DeepSeek，调用可能产生费用。
-            API Key 以明文保存在本机设置中，输入框仅遮挡显示。若已开启剪贴板历史，复制密钥也可能留下记录。
-            """)
-        info.font = .systemFont(ofSize: 13)
-        info.textColor = .secondaryLabelColor
-        put(info, translation, 30, 220, 484, 120)
+        put(NSTextField.label("DeepSeek Flash 中英互译", size: 15, weight: .semibold), translation, 30, 185, 300, 24)
+        translationInfo.font = .systemFont(ofSize: 13)
+        translationInfo.textColor = .secondaryLabelColor
+        put(translationInfo, translation, 30, 220, 484, 124)
     }
 
     func show(translation: Bool = false) {
@@ -265,16 +268,43 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     @objc private func quit() { onQuit?() }
 
     @objc private func openKeys() {
-        NSWorkspace.shared.open(URL(string: "https://platform.deepseek.com/api_keys")!)
+        NSWorkspace.shared.open(prefs.translationProvider.keyPage)
+    }
+
+    @objc private func selectTranslationProvider() {
+        let index = providerPicker.selectedSegment
+        guard TranslationProvider.allCases.indices.contains(index) else { return }
+        let provider = TranslationProvider.allCases[index]
+        guard provider != prefs.translationProvider else { return }
+        apiKey.abortEditing()
+        prefs.translationProvider = provider
+        refreshTranslationKey()
+        window.makeFirstResponder(apiKey)
     }
 
     private func refreshTranslationKey() {
-        let value = prefs.translationKey.value
+        let key = prefs.translationKey
+        let provider = key.provider
+        providerPicker.selectedSegment = TranslationProvider.allCases.firstIndex(of: provider)!
+        apiKey.placeholderString = "输入 \(provider.name) API Key"
+        apiKey.setAccessibilityLabel("\(provider.name) API Key")
+        let value = key.value
         apiKey.stringValue = value
         saveKey.isEnabled = false
         removeKey.isHidden = value.isEmpty
         keyStatus.textColor = .secondaryLabelColor
         keyStatus.stringValue = value.isEmpty ? "尚未配置 API Key" : "已保存到本机设置"
+        let destination = provider == .openRouter
+            ? "提交后，OpenRouter 会将原文转发给模型服务商。"
+            : "提交后，原文会直接发送给 DeepSeek 官方。"
+        translationInfo.stringValue = """
+            在主面板输入 t，选中「翻译」后按回车。点击底部语言可切换方向。
+            输入原文后按回车翻译，再按回车复制译文。
+
+            \(destination)调用可能产生费用。
+            两个服务的密钥分别以明文保存在本机，输入框仅遮挡显示。
+            开启剪贴板历史后，复制密钥可能留下记录。
+            """
     }
 
     @objc private func saveTranslationKey() {
@@ -286,8 +316,9 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     @objc private func removeTranslationKey() {
-        confirm("移除 DeepSeek API Key？", "仅移除本机设置中的密钥，不会撤销平台密钥。", action: "移除") { [weak self] in
-            self?.prefs.translationKey.remove()
+        let key = prefs.translationKey
+        confirm("移除 \(key.provider.name) API Key？", "只移除当前服务的本机密钥，不会撤销平台密钥。", action: "移除") { [weak self] in
+            key.remove()
             self?.refreshTranslationKey()
         }
     }
@@ -416,7 +447,7 @@ final class Settings: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             if value == saved {
                 keyStatus.stringValue = saved.isEmpty ? "尚未配置 API Key" : "已保存到本机设置"
             } else {
-                keyStatus.stringValue = value.isEmpty ? "点击「移除」可删除已保存的密钥" : "按回车或点击「保存」应用更改"
+                keyStatus.stringValue = value.isEmpty ? "点击「移除」可删除已保存的密钥" : "按回车保存，切换服务会丢弃未保存的修改"
             }
         } else if (obj.object as? NSSearchField) === search {
             filterAliases()

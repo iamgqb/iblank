@@ -452,6 +452,31 @@ final class TranslationTests: XCTestCase {
     }
 
     @MainActor
+    func testStyledDictionaryCopiesWholeResultAndSelectionAsPlainText() async throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let field = NSTextField(string: "thread")
+        let answer = "thread\n[英语] /θred/\n[n.] 线程 🧵\n\n例句\n1. A thread.（一根线。）"
+        let view = TranslationView(field: field) { _, prompt, _ in
+            XCTAssertEqual(prompt, .dictionary(.toChinese))
+            return answer
+        }
+        var copied: String?
+        view.copyResult = { text, _ in copied = text }
+        view.sourceChanged()
+        let enter = key(kVK_Return, "\r")
+        XCTAssertTrue(view.handleKey(enter))
+        try await waitUntil { !view.output.string.isEmpty }
+        let selection = "线程 🧵\n\n例句"
+        view.output.setSelectedRange((answer as NSString).range(of: selection))
+        XCTAssertTrue(view.output.writeSelection(to: board, types: view.output.writablePasteboardTypes))
+        XCTAssertEqual(board.string(forType: .string), selection)
+        XCTAssertNil(board.data(forType: .rtf))
+        XCTAssertTrue(view.handleKey(enter))
+        XCTAssertEqual(copied, answer)
+    }
+
+    @MainActor
     func testManualDirectionOnlyAppliesUntilNextEditAndMissingKeyOpensSettings() async throws {
         let enter = key(kVK_Return, "\r")
         var prompts = [TranslationPrompt]()

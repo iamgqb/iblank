@@ -14,6 +14,7 @@ final class TranslationView: NSView {
     private let directionButton = NSButton()
     private let action = NSButton()
     private let footerHeight: CGFloat = 39
+    private let textInsets = NSSize(width: 24, height: 18)
     private var task: Task<Void, Never>?
     private var direction: TranslationDirection?
     private var needsKey = false
@@ -36,8 +37,6 @@ final class TranslationView: NSView {
         output.isSelectable = true
         output.isRichText = false
         output.drawsBackground = false
-        output.font = .systemFont(ofSize: 17)
-        output.textColor = .labelColor
         output.isVerticallyResizable = true
         output.textContainer?.widthTracksTextView = true
         output.textContainer?.lineFragmentPadding = 0
@@ -66,11 +65,12 @@ final class TranslationView: NSView {
 
     func height(width: CGFloat, available: CGFloat) -> CGFloat {
         if output.string.isEmpty { return footerHeight + (hint.stringValue.isEmpty ? 0 : 62) }
-        let size = NSSize(width: width - 44, height: .greatestFiniteMagnitude)
+        let size = NSSize(width: width - textInsets.width * 2, height: .greatestFiniteMagnitude)
         let textHeight = output.attributedString().boundingRect(
             with: size, options: [.usesLineFragmentOrigin, .usesFontLeading]
         ).height
-        return min(available, footerHeight + min(356, max(62, ceil(textHeight) + 40)))
+        let body = ceil(textHeight) + textInsets.height * 2 + 4
+        return min(available, footerHeight + min(420, max(64, body)))
     }
 
     override func layout() {
@@ -78,7 +78,8 @@ final class TranslationView: NSView {
         let w = bounds.width, body = bounds.height - footerHeight
         scroll.isHidden = output.string.isEmpty
         if !scroll.isHidden {
-            scroll.frame = NSRect(x: 22, y: 18, width: w - 44, height: body - 36)
+            scroll.frame = NSRect(x: 0, y: 0, width: w, height: body)
+                .insetBy(dx: textInsets.width, dy: textInsets.height)
             if output.frame.width != scroll.contentSize.width {
                 output.setFrameSize(NSSize(width: scroll.contentSize.width, height: max(1, output.frame.height)))
             }
@@ -154,7 +155,7 @@ final class TranslationView: NSView {
                 guard let self, !Task.isCancelled else { return }
                 self.task = nil
                 self.hint.stringValue = ""
-                self.output.string = answer
+                self.output.textStorage?.setAttributedString(TranslationText.render(answer, for: prompt))
                 self.footer.stringValue = "⌘ C  复制译文并保留面板        esc  返回"
                 self.action.title = "复制译文  ↵"
                 self.resize()

@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 mkdir -p .build
 xcrun swiftc -swift-version 5 -O -whole-module-optimization \
   iblank/App/{Preferences,Shortcut}.swift iblank/Clipboard/*.swift \
-  iblank/Launcher/*.swift iblank/Translation/*.swift iblank/Views/{PanelParts,TranslationView}.swift \
+  iblank/Launcher/*.swift iblank/Translation/*.swift iblank/Views/{PanelParts,TranslationText,TranslationView}.swift \
   Scripts/Benchmark/main.swift \
   -o .build/iblank-benchmark
 fixtures="$(mktemp -d "$PWD/.build/fixtures.XXXXXX")"
